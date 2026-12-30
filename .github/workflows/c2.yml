@@ -1,0 +1,31 @@
+name: GEM cold C2 on Linux 6.8
+on:
+  push:
+    branches: [gem-test/c2-cold68-e779c319]
+permissions:
+  contents: read
+jobs:
+  cold:
+    if: github.repository == 'WetFoxx/Vast.ai-Cloud-Gaming-' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Read the isolated test branch
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Verify the guest media and run the two clean boots
+        run: bash ci.sh
+      - name: Preserve synthetic C2 evidence only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cold-c2-linux68
+          retention-days: 2
+          if-no-files-found: warn
+          path: |
+            results/*.log
+            results/*.rc
+            results/*.readback
+            results/parallel/
+            results/sequential/
