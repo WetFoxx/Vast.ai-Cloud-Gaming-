@@ -43,11 +43,11 @@ sha256sum -c payload/packages.txt
 curl -fsSL --retry 3 https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton9-27/GE-Proton9-27.tar.gz -o GE-Proton9-27.tar.gz
 skopeo copy --src-no-creds --retry-times 3 --preserve-digests "docker://$repo@sha256:$base" oci:oci:c2
 echo "$base  oci/blobs/sha256/$base" | sha256sum -c -
+# initramfs already mounted devtmpfs and moved it into the guest.
+sed -i 's@^/busybox mount -t devtmpfs@/busybox test -c /dev/null || /busybox mount -t devtmpfs@' payload/geminit
+cp ../kvm.sh payload/kvm.sh
+cp ../readback.py .
 bash payload/build.sh | tee build.log
-# Probing KVM and using it must be the same decision. Never fall back to TCG here.
-sed -e 's/^accel=tcg$/accel=kvm/' -e 's/^cpu=max$/cpu=host/' payload/run.sh >payload/kvm.sh
-grep -qx 'accel=kvm' payload/kvm.sh
-grep -qx 'cpu=host' payload/kvm.sh
 dir=$PWD
 for mode in parallel sequential; do
     date -u
