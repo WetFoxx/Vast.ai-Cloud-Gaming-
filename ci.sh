@@ -44,13 +44,20 @@ curl -fsSL --retry 3 https://github.com/GloriousEggroll/proton-ge-custom/release
 skopeo copy --src-no-creds --retry-times 3 --preserve-digests "docker://$repo@sha256:$base" oci:oci:c2
 echo "$base  oci/blobs/sha256/$base" | sha256sum -c -
 bash payload/build.sh | tee build.log
+# Probing KVM and using it must be the same decision. Never fall back to TCG here.
+sed -e 's/^accel=tcg$/accel=kvm/' -e 's/^cpu=max$/cpu=host/' payload/run.sh >payload/kvm.sh
+grep -qx 'accel=kvm' payload/kvm.sh
+grep -qx 'cpu=host' payload/kvm.sh
 dir=$PWD
 for mode in parallel sequential; do
     date -u
     rc=0
-    bash payload/run.sh "$mode" > "$mode.host.log" 2>&1 || rc=$?
+    sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+    getfacl /dev/kvm
+    bash payload/kvm.sh "$mode" > "$mode.host.log" 2>&1 || rc=$?
     echo "$rc" > "$mode.rc"
     cat "$mode.host.log"
+    grep -qx "$mode accel=kvm cpu=host" "$mode.host.log" || exit 2
     grep -q '^VM_BOOT' "$mode.log" || exit 2
 done
 test "$(cat parallel.rc)" = 0
