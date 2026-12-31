@@ -1,0 +1,28 @@
+name: GEM Desktop 52d84e24 amd64
+on:
+  push:
+    branches: [gem-test/plasma-52d84e24-3112]
+    paths-ignore: ['lab/**']
+permissions:
+  contents: read
+  packages: write
+concurrency: gem-plasma-52d84e24-3112
+jobs:
+  desktop:
+    if: github.repository == 'WetFoxx/Vast.ai-Cloud-Gaming-' && github.event.repository.private == false && github.actor == 'WetFoxx'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TARGET: ghcr.io/wetfoxx/vastgame-desktop:gem-test-plasma-52d84e24db13-3112
+      REVISION: 52d84e24db139306b783f1d7f4a72ba4a9db05c6
+    steps:
+      - name: Read the isolated test branch
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Verify the base, build Plasma and test the resulting image
+        run: bash build.sh
+      - name: Publish only the validated test tag
+        run: bash publish.sh
+        env:
+          REGISTRY_ACCESS: ${{ secrets.GITHUB_TOKEN }}
