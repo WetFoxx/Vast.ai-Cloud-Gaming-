@@ -20,8 +20,17 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
+      - name: Read and verify OCI transport
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 -o oras.tar.gz https://github.com/oras-project/oras/releases/download/v1.5.0/oras_1.5.0_linux_amd64.tar.gz
+          echo "a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6  oras.tar.gz" | sha256sum -c -
+          tar -xf oras.tar.gz oras
+          ./oras version
       - name: Verify the base, build Plasma and test the resulting image
         run: bash build.sh
+      - name: Keep the original 49 layers and pack only the tested delta
+        run: python3 -IB pack.py
       - name: Publish only the validated test tag
         run: bash publish.sh
         env:
