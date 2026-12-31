@@ -6,7 +6,8 @@ from gem_preview.desktop_runtime import capture_agent, platforms_env
 from gem_preview.managed import Desktop
 from gem_preview.journal import private
 from gem_r0_lifecycle.adapters import DbusSessionAdapter
-from gem_r0_lifecycle.model import CoverageManifest, ShutdownPhase, UnitSpec
+from gem_r0_lifecycle.model import ShutdownPhase, UnitSpec
+from gem_r0_lifecycle.topology import discover_coverage
 from gem_r0_lifecycle.plasma import installed, KdePlasma527Adapter, SHELL
 from gem_r0_lifecycle.supervisor import SessionSupervisor
 
@@ -33,7 +34,11 @@ class Plasma:
         kde=KdePlasma527Adapter(uid=self.uid,gid=self.gid,user_home="/home/user",display=":77",
                                   dbus_address=db.bus_address,xdg_runtime_dir="/run/user/1000")
         db.session_env.update(kde.environment(run/"ss.sock"))
-        cm=CoverageManifest(["/home"],str(ctrl),desktop_adapter_name=kde.name,desktop_adapter_version=kde.version)
+        cm=discover_coverage(management_root=ctrl,ss_runtime_dir=run,base_root="/home",
+                             xdg_runtime_dir="/run/user/1000",management_owned_files=[str(ctrl/"gate")],
+                             desktop_adapter_name=kde.name,desktop_adapter_version=kde.version)
+        assert cm.included_roots==["/home"] and cm.mountinfo_sha256
+        print(phase,"coverage",cm.included_roots,"mountinfo bound")
         ss=SessionSupervisor(runtime_dir=run,state_file=ctrl/"state.json",management_gate_dir=ctrl/"gate",
                            coverage_manifest=cm,desktop_adapter=kde,dbus_adapter=db,
                            user_socket_gid=self.gid,user_socket_mode=0o660,scenario="session")
