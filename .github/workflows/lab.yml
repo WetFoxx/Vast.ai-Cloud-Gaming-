@@ -1,0 +1,27 @@
+name: GEM library + VASTGAME Desktop cold transfer
+on:
+  push:
+    branches: [gem-test/plasma-lab-52d84e24]
+permissions:
+  contents: read
+jobs:
+  transfer:
+    if: github.repository == 'WetFoxx/Vast.ai-Cloud-Gaming-' && github.event.repository.private == false && github.actor == 'WetFoxx'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - run: sha256sum -c SHA256SUMS && sha256sum -c lab/checksums
+      - name: Materialize isolated test tools and verify the shipped agent
+        run: |
+          cd lab
+          GO111MODULE=off CGO_ENABLED=0 go build -trimpath -o player main.go
+          docker build --platform linux/amd64 --provenance=false -t local/gem-lab:cards .
+      - name: Select a card, SAVE and Finish in Plasma on A
+        run: bash lab/run.sh A
+      - name: Restore only the vault in a clean container B and play again
+        run: bash lab/run.sh B
+      - name: Restore both cards on an empty profile
+        run: bash lab/run.sh verify
