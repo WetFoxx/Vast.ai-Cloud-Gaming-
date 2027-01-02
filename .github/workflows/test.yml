@@ -1,0 +1,56 @@
+name: GEM test f75a9f32 Linux amd64
+on:
+  push:
+    branches: [gem-test-f75a9f32-0201]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  build:
+    if: github.repository == 'WetFoxx/Vast.ai-Cloud-Gaming-'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      PARENT: ghcr.io/wetfoxx/vastgame-desktop@sha256:fdeab6cb4578b9859aa348f1ea800c736a8287241748b32fb516623f7db07a97
+    steps:
+      - name: Fetch only the public test inputs
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          git init -q
+          git fetch -q --no-tags --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "8856cb42a5a674bef9b578ce207b9b71ba1be53c3f913f337830228ad2cf66e6  agent.pyz" | sha256sum -c
+          echo "9e414baf5768a9e71c5530123c716607874550aa1f516a3a1d0ca631ebfd04d5  adapters.py" | sha256sum -c
+          python3 -IB assemble.py plan
+      - name: Build and verify amd64 agent on the exact Plasma parent
+        run: |
+          set -euo pipefail
+          docker pull --quiet "$PARENT"
+          test "$(docker image inspect "$PARENT" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          printf 'FROM %s\nCOPY --chmod=0644 adapters.py /opt/gem-next/gem_r0_lifecycle/adapters.py\nCOPY --chmod=0644 agent.pyz /opt/vastgame/gem-test/agent.pyz\n' "$PARENT" > Dockerfile
+          docker build --network=none --platform=linux/amd64 -t gem:local -f Dockerfile .
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=1200m --pids-limit 256 \
+            -v "$PWD/offline.py:/offline.py:ro" -e PYTHONPATH=/opt/vastgame/gem-test/agent.pyz:/opt/gem-next \
+            --workdir /tmp --entrypoint /usr/bin/python3 gem:local -B /offline.py -v 2>&1 | tee offline.log
+          grep -F 'ECHILD before display' offline.log
+          grep -F 'backend exit 9 rejected' offline.log
+          grep -F '3 verified edits, 4 calls each, cold reader matched' offline.log
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --tmpfs /run:rw,exec,nosuid,nodev,size=64m,mode=755 --pids-limit 256 \
+            -v "$PWD/bus.py:/bus.py:ro" -e PYTHONPATH=/opt/gem-next --workdir /tmp --entrypoint /usr/bin/python3 gem:local -B /bus.py
+      - name: Assemble and publish the pinned agent and D-Bus adapter
+        env:
+          JOB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -IB assemble.py publish
+      - name: Read back released test layer and verify runtime files anonymously
+        run: |
+          set -euo pipefail
+          python3 -IB assemble.py verify | tee verified.json
+          ref="ghcr.io/wetfoxx/vastgame-desktop@$(jq -er .digest verified.json)"
+          docker pull --quiet "$ref"
+          test "$(docker image inspect "$ref" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          test "$(docker image inspect "$ref" --format '{{json .Config.Entrypoint}}')" = "$(docker image inspect "$PARENT" --format '{{json .Config.Entrypoint}}')"
+          docker run --rm -i --network none --read-only --workdir /opt/gem-next --entrypoint /usr/bin/sha256sum "$ref" -c --quiet - < runtime.sha256
+          docker run --rm --network none --read-only --entrypoint /usr/bin/python3 "$ref" -IB /opt/vastgame/gem-test/agent.pyz selftest
+          echo "Verified linux/amd64, 123 runtime files, inherited isolated entrypoint and agent"
