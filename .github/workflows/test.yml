@@ -31,7 +31,7 @@ jobs:
           set -euo pipefail
           docker pull --quiet "$PARENT"
           test "$(docker image inspect "$PARENT" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
-          printf 'FROM %s\nCOPY --chmod=0644 supervisor.py /opt/gem-next/gem_r0_lifecycle/supervisor.py\nCOPY --chmod=0644 adapters.py /opt/gem-next/gem_r0_lifecycle/adapters.py\nCOPY --chmod=0644 agent.pyz /opt/vastgame/gem-test/agent.pyz\n' "$PARENT" > Dockerfile
+          printf 'FROM %s\nCOPY --chmod=0644 unit_wait.py /opt/gem-next/tests/qualification/r0/test_unit_exit_wait.py\nCOPY --chmod=0644 supervisor.py /opt/gem-next/gem_r0_lifecycle/supervisor.py\nCOPY --chmod=0644 adapters.py /opt/gem-next/gem_r0_lifecycle/adapters.py\nCOPY --chmod=0644 agent.pyz /opt/vastgame/gem-test/agent.pyz\n' "$PARENT" > Dockerfile
           docker build --network=none --platform=linux/amd64 -t gem:local -f Dockerfile .
           docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=1200m --pids-limit 256 \
             -v "$PWD/offline.py:/offline.py:ro" -e PYTHONPATH=/opt/vastgame/gem-test/agent.pyz:/opt/gem-next \
@@ -44,8 +44,20 @@ jobs:
       - name: Verify the original launch is awaited on native amd64
         run: |
           set -euo pipefail
-          docker run --rm --network none --pids-limit 256 -v "$PWD/unit_wait.py:/tmp/test_wait.py:ro" \
-            -e PYTHONPATH=/opt/gem-next --workdir /tmp --entrypoint /usr/bin/python3 gem:local -Bu -m unittest -v test_wait 2>&1 | tee service.log
+          docker run --rm -i --network none --read-only --workdir /opt/gem-next --entrypoint /usr/bin/sha256sum gem:local -c --quiet - < runtime.sha256
+          docker run --rm -i --network none --read-only --workdir /opt/gem-next --entrypoint /usr/bin/python3 gem:local -IB -c '
+          import sys, runpy
+          from pathlib import Path
+          root = Path.cwd()
+          read = runpy.run_path("tests/qualification/r0/r0_lifecycle_validator.py")["collect_code_hashes"]
+          exp = dict((path, digest) for digest, path in (line.rstrip().split("  ", 1) for line in sys.stdin))
+          got = read(root)
+          assert len(exp) == 124 and len(got) == 104 and all(exp.get(k) == v for k,v in got.items())
+          assert set(str(p.relative_to(root)) for p in root.rglob("*") if p.is_symlink() or not p.is_dir()) == set(k for k in exp if not k.startswith("/"))
+          print("Full runtime exact, validator matched 104 source files, no unexpected paths")
+          ' < runtime.sha256
+          docker run --rm --network none --pids-limit 256 \
+            -e PYTHONPATH=/opt/gem-next --workdir /opt/gem-next/tests/qualification/r0 --entrypoint /usr/bin/python3 gem:local -Bu -m unittest -v test_unit_exit_wait 2>&1 | tee service.log
           grep -Fx 'OK' service.log
           grep -F 'at_return 0 reaped 0 result QUIESCENT' service.log
           grep -F 'at_return 9 reaped 9 result phase6_graphical_infra_failed:unit_exit_failed:renderer' service.log
@@ -63,7 +75,18 @@ jobs:
           test "$(docker image inspect "$ref" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
           test "$(docker image inspect "$ref" --format '{{json .Config.Entrypoint}}')" = "$(docker image inspect "$PARENT" --format '{{json .Config.Entrypoint}}')"
           docker run --rm -i --network none --read-only --workdir /opt/gem-next --entrypoint /usr/bin/sha256sum "$ref" -c --quiet - < runtime.sha256
+          docker run --rm -i --network none --read-only --workdir /opt/gem-next --entrypoint /usr/bin/python3 "$ref" -IB -c '
+          import sys, runpy
+          from pathlib import Path
+          root = Path.cwd()
+          read = runpy.run_path("tests/qualification/r0/r0_lifecycle_validator.py")["collect_code_hashes"]
+          exp = dict((path, digest) for digest, path in (line.rstrip().split("  ", 1) for line in sys.stdin))
+          got = read(root)
+          assert len(exp) == 124 and len(got) == 104 and all(exp.get(k) == v for k,v in got.items())
+          assert set(str(p.relative_to(root)) for p in root.rglob("*") if p.is_symlink() or not p.is_dir()) == set(k for k in exp if not k.startswith("/"))
+          print("Full runtime exact, validator matched 104 source files, no unexpected paths")
+          ' < runtime.sha256
           docker run --rm --network none --read-only --entrypoint /usr/bin/python3 "$ref" -IB /opt/vastgame/gem-test/agent.pyz selftest
-          docker run --rm --network none --pids-limit 256 -v "$PWD/unit_wait.py:/tmp/test_wait.py:ro" \
-            -e PYTHONPATH=/opt/gem-next --workdir /tmp --entrypoint /usr/bin/python3 "$ref" -Bu -m unittest -v test_wait
-          echo "Verified linux/amd64, 123 runtime files, inherited isolated entrypoint and agent"
+          docker run --rm --network none --pids-limit 256 \
+            -e PYTHONPATH=/opt/gem-next --workdir /opt/gem-next/tests/qualification/r0 --entrypoint /usr/bin/python3 "$ref" -Bu -m unittest -v test_unit_exit_wait
+          echo "Verified linux/amd64, 124 runtime files, inherited isolated entrypoint and agent"

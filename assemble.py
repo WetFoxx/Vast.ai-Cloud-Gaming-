@@ -6,12 +6,14 @@ REPO = "wetfoxx/vastgame-desktop"
 ROOT = "/v2/" + REPO + "/"
 BASE = "sha256:fdeab6cb4578b9859aa348f1ea800c736a8287241748b32fb516623f7db07a97"
 REV = "08e74ac358e2257467bb779aaac468bca3ea7da3"
-TAG = "gem-test-personal-08e74ac358e2-0201"
+TAG = "gem-test-personal-08e74ac358e2-0201-r2"
 AGENT = "8856cb42a5a674bef9b578ce207b9b71ba1be53c3f913f337830228ad2cf66e6"
 MIME = "application/vnd.oci.image.manifest.v1+json"
 FILE = "opt/vastgame/gem-test/agent.pyz"
 ADAPTER = "opt/gem-next/gem_r0_lifecycle/adapters.py"
 SUPERVISOR = "opt/gem-next/gem_r0_lifecycle/supervisor.py"
+WAIT = "opt/gem-next/tests/qualification/r0/test_unit_exit_wait.py"
+WAIT_SHA = "514277d02cceab9cde0604de308ad0cd2a3acd8c4498176c0042f0815df83f41"
 SUPERVISOR_SHA = "69d8b042c631d420478cf1bb52f9e4c72c1c912ac42acf917d8c463dc1a050f9"
 ADAPTER_SHA = "9e414baf5768a9e71c5530123c716607874550aa1f516a3a1d0ca631ebfd04d5"
 
@@ -81,7 +83,9 @@ def assemble(parent, config, agent, compressed=None):
         assert sha(adapter) == "sha256:" + ADAPTER_SHA
         supervisor = Path("supervisor.py").read_bytes()
         assert sha(supervisor) == "sha256:" + SUPERVISOR_SHA
-        for path, content in ((FILE, agent), (ADAPTER, adapter), (SUPERVISOR, supervisor)):
+        wait = Path("unit_wait.py").read_bytes()
+        assert sha(wait) == "sha256:" + WAIT_SHA
+        for path, content in ((FILE, agent), (ADAPTER, adapter), (SUPERVISOR, supervisor), (WAIT, wait)):
             f = tarfile.TarInfo(path)
             f.mode, f.size = 0o644, len(content)
             tar.addfile(f, io.BytesIO(content))
@@ -93,7 +97,7 @@ def assemble(parent, config, agent, compressed=None):
         compressed = out.getvalue()
     assert gzip.decompress(compressed) == layer
     c["rootfs"]["diff_ids"].append(sha(layer))
-    c["history"].append({"created_by": "COPY agent.pyz adapters.py supervisor.py for GEM test"})
+    c["history"].append({"created_by": "COPY agent.pyz adapters.py supervisor.py test_unit_exit_wait.py for GEM test"})
     c["config"]["Labels"].update({"org.opencontainers.image.base.digest": BASE,
         "org.opencontainers.image.base.name": "ghcr.io/" + REPO + "@" + BASE,
         "org.opencontainers.image.revision": REV, "org.gem-next.test-agent": sha(agent)})
@@ -155,7 +159,7 @@ def main():
     if mode != "plan":
         layer, new, expected = verify(token(), parent, cfg, agent)
     print(json.dumps(dict(mode=mode, revision=REV, base=BASE, platform="linux/amd64",
-          tag=TAG, layers=52, agent=sha(agent), adapter=sha(Path("adapters.py").read_bytes()), supervisor=sha(Path("supervisor.py").read_bytes()), config=sha(new), layer=sha(layer),
+          tag=TAG, layers=52, agent=sha(agent), adapter=sha(Path("adapters.py").read_bytes()), supervisor=sha(Path("supervisor.py").read_bytes()), unit_test=sha(Path("unit_wait.py").read_bytes()), config=sha(new), layer=sha(layer),
           digest=sha(expected)), sort_keys=True))
 
 
